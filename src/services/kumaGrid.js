@@ -1,4 +1,4 @@
-﻿export const KUMA_GRID_URL =
+export const KUMA_GRID_URL =
   import.meta.env?.VITE_KUMA_GRID_URL ||
   "http://141.11.160.130:30030/api/kuma-grid";
 

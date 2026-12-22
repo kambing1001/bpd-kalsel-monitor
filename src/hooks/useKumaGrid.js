@@ -1,4 +1,4 @@
-﻿import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchKumaGrid } from "../services/kumaGrid";
 
 export function useKumaGrid(intervalMs = 20000) {
