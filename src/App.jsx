@@ -13,7 +13,8 @@ import {
   Clock,
   RefreshCw,
   ArrowUpRight,
-  SlidersHorizontal
+  SlidersHorizontal,
+  XCircle
 } from 'lucide-react';
 import {
   AreaChart,
@@ -29,9 +30,11 @@ const DEFAULT_KUMA_GRID_URL =
   'https://variance-carlos-static-leading.trycloudflare.com/api/kuma-grid';
 const API_URL = import.meta.env.VITE_KUMA_GRID_URL || DEFAULT_KUMA_GRID_URL;
 const POLL_INTERVAL_MS = 20000;
+const SLA_WARNING_THRESHOLD = 99.8;
 
 const getSiteStatus = (site) => {
-  if (site.status === 'down' || site.uptime < 99.8) return 'warning';
+  if (site.status === 'down') return 'down';
+  if (site.uptime < SLA_WARNING_THRESHOLD) return 'warning';
   if (site.rtt >= site.threshold) return 'high';
   return 'healthy';
 };
@@ -89,7 +92,7 @@ const normalizeKumaItems = (payload, prevByKey) => {
   });
 };
 
-const MiniSparkline = ({ data, isWarning, siteId }) => {
+const MiniSparkline = ({ data, status, siteId }) => {
   const width = 200;
   const height = 46;
   const safeData = data.length > 1 ? data : [{ rtt: 0, drop: false }, { rtt: 0, drop: false }];
@@ -106,8 +109,18 @@ const MiniSparkline = ({ data, isWarning, siteId }) => {
     .join(' ');
   const areaPath = `${linePath} L ${width} ${height} L 0 ${height} Z`;
 
-  const strokeColor = isWarning ? '#f59e0b' : '#10b981';
-  const fillStart = isWarning ? 'rgba(245, 158, 11, 0.28)' : 'rgba(16, 185, 129, 0.28)';
+  const strokeColor =
+    status === 'down'
+      ? '#ef4444'
+      : status === 'warning' || status === 'high'
+        ? '#f59e0b'
+        : '#10b981';
+  const fillStart =
+    status === 'down'
+      ? 'rgba(239, 68, 68, 0.25)'
+      : status === 'warning' || status === 'high'
+        ? 'rgba(245, 158, 11, 0.28)'
+        : 'rgba(16, 185, 129, 0.28)';
   const gradId = `spark-grad-${siteId}`;
 
   return (
@@ -115,7 +128,7 @@ const MiniSparkline = ({ data, isWarning, siteId }) => {
       <defs>
         <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stopColor={fillStart} />
-          <stop offset="100%" stopColor="rgba(16, 185, 129, 0.02)" />
+          <stop offset="100%" stopColor="rgba(15, 23, 42, 0.02)" />
         </linearGradient>
       </defs>
       {points.map((p, idx) =>
@@ -203,13 +216,17 @@ export default function App() {
     let healthy = 0;
     let high = 0;
     let warning = 0;
+    let down = 0;
+
     sites.forEach((s) => {
       const status = getSiteStatus(s);
-      if (status === 'healthy') healthy++;
+      if (status === 'down') down++;
+      else if (status === 'warning') warning++;
       else if (status === 'high') high++;
-      else warning++;
+      else healthy++;
     });
-    return { total: sites.length, healthy, high, warning };
+
+    return { total: sites.length, healthy, high, warning, down };
   }, [sites]);
 
   const filteredSites = useMemo(() => {
@@ -332,7 +349,7 @@ export default function App() {
           )}
 
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-            <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 text-xs">
+            <div className="grid grid-cols-2 sm:flex sm:flex-wrap sm:items-center gap-2 text-xs">
               <div className="px-3 py-1.5 rounded-lg bg-[#172133] border border-[#283548] flex items-center justify-between gap-2.5">
                 <span className="text-slate-400">Total Sites</span>
                 <span className="font-bold text-white">{stats.total}</span>
@@ -344,16 +361,22 @@ export default function App() {
                 <span className="font-bold text-emerald-300">{stats.healthy}</span>
               </div>
               <div className="px-3 py-1.5 rounded-lg bg-[#172133] border border-[#283548] flex items-center justify-between gap-2.5">
-                <span className="text-amber-400 flex items-center gap-1">
+                <span className="text-sky-400 flex items-center gap-1">
                   <AlertTriangle className="w-3.5 h-3.5" /> High Latency
                 </span>
-                <span className="font-bold text-amber-300">{stats.high}</span>
+                <span className="font-bold text-sky-300">{stats.high}</span>
               </div>
               <div className="px-3 py-1.5 rounded-lg bg-[#172133] border border-[#283548] flex items-center justify-between gap-2.5">
-                <span className="text-orange-400 flex items-center gap-1">
-                  <Wifi className="w-3.5 h-3.5" /> Down/Warning
+                <span className="text-amber-400 flex items-center gap-1">
+                  <Wifi className="w-3.5 h-3.5" /> Warning (&lt;{SLA_WARNING_THRESHOLD}%)
                 </span>
-                <span className="font-bold text-orange-300">{stats.warning}</span>
+                <span className="font-bold text-amber-300">{stats.warning}</span>
+              </div>
+              <div className="px-3 py-1.5 rounded-lg bg-[#172133] border border-red-500/40 flex items-center justify-between gap-2.5">
+                <span className="text-red-400 flex items-center gap-1">
+                  <XCircle className="w-3.5 h-3.5" /> Down
+                </span>
+                <span className="font-bold text-red-300">{stats.down}</span>
               </div>
             </div>
 
@@ -374,7 +397,8 @@ export default function App() {
                   { id: 'all', label: 'All' },
                   { id: 'healthy', label: 'Healthy' },
                   { id: 'high', label: 'High Latency' },
-                  { id: 'warning', label: 'Warning' }
+                  { id: 'warning', label: 'Warning' },
+                  { id: 'down', label: 'Down' }
                 ].map((pill) => (
                   <button
                     key={pill.id}
@@ -417,7 +441,6 @@ export default function App() {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
             {filteredSites.map((site) => {
               const status = getSiteStatus(site);
-              const isAmber = status === 'high' || status === 'warning';
               const uptimeFormatted = site.uptime === 100 ? '100%' : `${site.uptime.toFixed(2)}%`;
 
               return (
@@ -425,23 +448,25 @@ export default function App() {
                   key={site.id}
                   onClick={() => setSelectedSiteId(site.id)}
                   className={`group text-left bg-[#172133] hover:bg-[#1e293b] border rounded-xl p-3.5 transition-all duration-150 flex flex-col justify-between gap-2.5 cursor-pointer ${
-                    site.status === 'down'
+                    status === 'down'
                       ? 'border-red-500/60 hover:border-red-400'
-                      : 'border-[#283548] hover:border-slate-600'
+                      : status === 'warning'
+                        ? 'border-amber-500/40 hover:border-amber-400'
+                        : 'border-[#283548] hover:border-slate-600'
                   }`}
                 >
                   <div>
                     <div className="flex items-center justify-between gap-2 mb-2">
                       <span
                         className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold tracking-tight ${
-                          site.status === 'down'
+                          status === 'down'
                             ? 'bg-red-500 text-white'
-                            : isAmber
+                            : status === 'warning' || status === 'high'
                               ? 'bg-[#f59e0b] text-slate-950'
                               : 'bg-[#10b981] text-slate-950'
                         }`}
                       >
-                        {site.status === 'down' ? 'DOWN' : uptimeFormatted}
+                        {status === 'down' ? 'DOWN' : uptimeFormatted}
                       </span>
                       <ArrowUpRight className="w-3.5 h-3.5 text-slate-600 group-hover:text-slate-300 transition-colors" />
                     </div>
@@ -450,13 +475,13 @@ export default function App() {
 
                   <div className="flex items-end gap-2.5 pt-1">
                     <div className="flex-1 min-w-0">
-                      <MiniSparkline data={site.history} isWarning={isAmber} siteId={site.id} />
+                      <MiniSparkline data={site.history} status={status} siteId={site.id} />
                     </div>
                     <div
                       className={`text-xs font-bold font-mono whitespace-nowrap pb-0.5 ${
-                        site.status === 'down'
+                        status === 'down'
                           ? 'text-red-400'
-                          : isAmber
+                          : status === 'warning' || status === 'high'
                             ? 'text-amber-400'
                             : 'text-sky-400'
                       }`}
@@ -480,139 +505,146 @@ export default function App() {
             className="w-full max-w-2xl bg-[#111827] border border-[#283548] rounded-2xl shadow-2xl overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-start justify-between p-5 border-b border-[#283548] bg-[#172133]">
-              <div>
-                <div className="flex items-center gap-2.5 mb-1.5">
-                  <span
-                    className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${
-                      selectedSite.status === 'down'
-                        ? 'bg-red-500 text-white'
-                        : getSiteStatus(selectedSite) === 'healthy'
-                          ? 'bg-[#10b981] text-slate-950'
-                          : 'bg-[#f59e0b] text-slate-950'
-                    }`}
-                  >
-                    {selectedSite.status === 'down'
-                      ? 'DOWN'
-                      : `${selectedSite.uptime === 100 ? '100%' : `${selectedSite.uptime.toFixed(2)}%`} Uptime`}
-                  </span>
-                  <span className="text-xs font-mono text-slate-400">{selectedSite.sid}</span>
-                </div>
-                <h3 className="text-lg font-bold text-white">{selectedSite.name}</h3>
-                <p className="text-xs text-slate-400 flex items-center gap-1.5 mt-0.5 font-mono">
-                  <Server className="w-3.5 h-3.5 text-slate-500" />
-                  Host / ID: <span className="text-slate-200">{selectedSite.ip}</span>
-                </p>
-              </div>
-              <button
-                onClick={() => setSelectedSiteId(null)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
+            {(() => {
+              const modalStatus = getSiteStatus(selectedSite);
+              return (
+                <>
+                  <div className="flex items-start justify-between p-5 border-b border-[#283548] bg-[#172133]">
+                    <div>
+                      <div className="flex items-center gap-2.5 mb-1.5">
+                        <span
+                          className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${
+                            modalStatus === 'down'
+                              ? 'bg-red-500 text-white'
+                              : modalStatus === 'warning' || modalStatus === 'high'
+                                ? 'bg-[#f59e0b] text-slate-950'
+                                : 'bg-[#10b981] text-slate-950'
+                          }`}
+                        >
+                          {modalStatus === 'down'
+                            ? 'DOWN'
+                            : `${selectedSite.uptime === 100 ? '100%' : `${selectedSite.uptime.toFixed(2)}%`} Uptime`}
+                        </span>
+                        <span className="text-xs font-mono text-slate-400">{selectedSite.sid}</span>
+                      </div>
+                      <h3 className="text-lg font-bold text-white">{selectedSite.name}</h3>
+                      <p className="text-xs text-slate-400 flex items-center gap-1.5 mt-0.5 font-mono">
+                        <Server className="w-3.5 h-3.5 text-slate-500" />
+                        Host / ID: <span className="text-slate-200">{selectedSite.ip}</span>
+                      </p>
+                    </div>
+                    <button
+                      onClick={() => setSelectedSiteId(null)}
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
+                    >
+                      <X className="w-5 h-5" />
+                    </button>
+                  </div>
 
-            <div className="p-5 space-y-5">
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div className="p-3 rounded-xl bg-[#172133] border border-[#283548]">
-                  <p className="text-[11px] text-slate-400 mb-1">RTT Saat Ini</p>
-                  <p
-                    className={`text-lg font-bold font-mono ${
-                      selectedSite.status === 'down'
-                        ? 'text-red-400'
-                        : selectedSite.rtt >= selectedSite.threshold
-                          ? 'text-amber-400'
-                          : 'text-sky-400'
-                    }`}
-                  >
-                    {selectedSite.rtt} ms
-                  </p>
-                </div>
-                <div className="p-3 rounded-xl bg-[#172133] border border-[#283548]">
-                  <p className="text-[11px] text-slate-400 mb-1">Min / Avg / Max</p>
-                  <p className="text-sm font-bold font-mono text-slate-100 mt-1">
-                    {detailMetrics.min} / {detailMetrics.avg} / {detailMetrics.max} ms
-                  </p>
-                </div>
-                <div className="p-3 rounded-xl bg-[#172133] border border-[#283548]">
-                  <p className="text-[11px] text-slate-400 mb-1">Loss Est.</p>
-                  <p className="text-lg font-bold font-mono text-slate-100">
-                    {selectedSite.packetLoss.toFixed(2)}%
-                  </p>
-                </div>
-                <div className="p-3 rounded-xl bg-[#172133] border border-[#283548]">
-                  <p className="text-[11px] text-slate-400 mb-1">Threshold</p>
-                  <p className="text-lg font-bold font-mono text-emerald-400">
-                    {selectedSite.threshold} ms
-                  </p>
-                </div>
-              </div>
+                  <div className="p-5 space-y-5">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                      <div className="p-3 rounded-xl bg-[#172133] border border-[#283548]">
+                        <p className="text-[11px] text-slate-400 mb-1">RTT Saat Ini</p>
+                        <p
+                          className={`text-lg font-bold font-mono ${
+                            modalStatus === 'down'
+                              ? 'text-red-400'
+                              : modalStatus === 'high' || modalStatus === 'warning'
+                                ? 'text-amber-400'
+                                : 'text-sky-400'
+                          }`}
+                        >
+                          {selectedSite.rtt} ms
+                        </p>
+                      </div>
+                      <div className="p-3 rounded-xl bg-[#172133] border border-[#283548]">
+                        <p className="text-[11px] text-slate-400 mb-1">Min / Avg / Max</p>
+                        <p className="text-sm font-bold font-mono text-slate-100 mt-1">
+                          {detailMetrics.min} / {detailMetrics.avg} / {detailMetrics.max} ms
+                        </p>
+                      </div>
+                      <div className="p-3 rounded-xl bg-[#172133] border border-[#283548]">
+                        <p className="text-[11px] text-slate-400 mb-1">Loss Est.</p>
+                        <p className="text-lg font-bold font-mono text-slate-100">
+                          {selectedSite.packetLoss.toFixed(2)}%
+                        </p>
+                      </div>
+                      <div className="p-3 rounded-xl bg-[#172133] border border-[#283548]">
+                        <p className="text-[11px] text-slate-400 mb-1">Threshold</p>
+                        <p className="text-lg font-bold font-mono text-emerald-400">
+                          {selectedSite.threshold} ms
+                        </p>
+                      </div>
+                    </div>
 
-              <div className="bg-[#172133] border border-[#283548] rounded-xl p-4">
-                <div className="flex items-center justify-between mb-3">
-                  <span className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
-                    <RefreshCw
-                      className={`w-3.5 h-3.5 text-emerald-400 ${isLive ? 'animate-spin' : ''}`}
-                      style={{ animationDuration: '6s' }}
-                    />
-                    Riwayat Latensi (Uptime Kuma)
-                  </span>
-                  <span className="text-[11px] text-slate-400">Polling: 20 detik</span>
-                </div>
-                <div className="h-56 w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart data={selectedSite.history} margin={{ top: 5, right: 10, left: -18, bottom: 0 }}>
-                      <defs>
-                        <linearGradient id="modalRttGrad" x1="0" y1="0" x2="0" y2="1">
-                          <stop
-                            offset="5%"
-                            stopColor={selectedSite.rtt >= selectedSite.threshold ? '#f59e0b' : '#10b981'}
-                            stopOpacity={0.35}
+                    <div className="bg-[#172133] border border-[#283548] rounded-xl p-4">
+                      <div className="flex items-center justify-between mb-3">
+                        <span className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
+                          <RefreshCw
+                            className={`w-3.5 h-3.5 text-emerald-400 ${isLive ? 'animate-spin' : ''}`}
+                            style={{ animationDuration: '6s' }}
                           />
-                          <stop
-                            offset="95%"
-                            stopColor={selectedSite.rtt >= selectedSite.threshold ? '#f59e0b' : '#10b981'}
-                            stopOpacity={0.0}
-                          />
-                        </linearGradient>
-                      </defs>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#283548" vertical={false} />
-                      <XAxis
-                        dataKey="time"
-                        tick={{ fill: '#64748b', fontSize: 10 }}
-                        axisLine={{ stroke: '#283548' }}
-                        tickLine={false}
-                        minTickGap={25}
-                      />
-                      <YAxis
-                        tick={{ fill: '#64748b', fontSize: 10 }}
-                        axisLine={false}
-                        tickLine={false}
-                        unit="ms"
-                      />
-                      <Tooltip
-                        contentStyle={{
-                          backgroundColor: '#0f172a',
-                          borderColor: '#334155',
-                          borderRadius: '8px',
-                          fontSize: '12px',
-                          color: '#f8fafc'
-                        }}
-                        formatter={(val) => [`${val} ms`, 'RTT']}
-                      />
-                      <Area
-                        type="monotone"
-                        dataKey="rtt"
-                        stroke={selectedSite.rtt >= selectedSite.threshold ? '#f59e0b' : '#10b981'}
-                        strokeWidth={2}
-                        fill="url(#modalRttGrad)"
-                        isAnimationActive={false}
-                      />
-                    </AreaChart>
-                  </ResponsiveContainer>
-                </div>
-              </div>
-            </div>
+                          Riwayat Latensi (Uptime Kuma)
+                        </span>
+                        <span className="text-[11px] text-slate-400">Polling: 20 detik</span>
+                      </div>
+                      <div className="h-56 w-full">
+                        <ResponsiveContainer width="100%" height="100%">
+                          <AreaChart data={selectedSite.history} margin={{ top: 5, right: 10, left: -18, bottom: 0 }}>
+                            <defs>
+                              <linearGradient id="modalRttGrad" x1="0" y1="0" x2="0" y2="1">
+                                <stop
+                                  offset="5%"
+                                  stopColor={modalStatus === 'down' ? '#ef4444' : modalStatus === 'warning' || modalStatus === 'high' ? '#f59e0b' : '#10b981'}
+                                  stopOpacity={0.35}
+                                />
+                                <stop
+                                  offset="95%"
+                                  stopColor={modalStatus === 'down' ? '#ef4444' : modalStatus === 'warning' || modalStatus === 'high' ? '#f59e0b' : '#10b981'}
+                                  stopOpacity={0.0}
+                                />
+                              </linearGradient>
+                            </defs>
+                            <CartesianGrid strokeDasharray="3 3" stroke="#283548" vertical={false} />
+                            <XAxis
+                              dataKey="time"
+                              tick={{ fill: '#64748b', fontSize: 10 }}
+                              axisLine={{ stroke: '#283548' }}
+                              tickLine={false}
+                              minTickGap={25}
+                            />
+                            <YAxis
+                              tick={{ fill: '#64748b', fontSize: 10 }}
+                              axisLine={false}
+                              tickLine={false}
+                              unit="ms"
+                            />
+                            <Tooltip
+                              contentStyle={{
+                                backgroundColor: '#0f172a',
+                                borderColor: '#334155',
+                                borderRadius: '8px',
+                                fontSize: '12px',
+                                color: '#f8fafc'
+                              }}
+                              formatter={(val) => [`${val} ms`, 'RTT']}
+                            />
+                            <Area
+                              type="monotone"
+                              dataKey="rtt"
+                              stroke={modalStatus === 'down' ? '#ef4444' : modalStatus === 'warning' || modalStatus === 'high' ? '#f59e0b' : '#10b981'}
+                              strokeWidth={2}
+                              fill="url(#modalRttGrad)"
+                              isAnimationActive={false}
+                            />
+                          </AreaChart>
+                        </ResponsiveContainer>
+                      </div>
+                    </div>
+                  </div>
+                </>
+              );
+            })()}
           </div>
         </div>
       )}
