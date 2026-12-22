@@ -30,7 +30,7 @@ const DEFAULT_KUMA_GRID_URL =
   'https://variance-carlos-static-leading.trycloudflare.com/api/kuma-grid';
 const API_URL = import.meta.env.VITE_KUMA_GRID_URL || DEFAULT_KUMA_GRID_URL;
 const POLL_INTERVAL_MS = 20000;
-const SLA_WARNING_THRESHOLD = 99.8;
+const SLA_WARNING_THRESHOLD = 99.5;
 
 const getSiteStatus = (site) => {
   if (site.status === 'down') return 'down';
